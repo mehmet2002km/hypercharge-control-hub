@@ -1,0 +1,56 @@
+name: Build HyperCharge
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      # gradle.properties icinde Windows'a ozel bir JDK yolu var, Linux'ta hata verir
+      - name: Remove Windows-only JDK path
+        run: sed -i '/^org.gradle.java.home=/d' gradle.properties
+
+      - name: Accept Android SDK licenses
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+
+      - name: Build APK
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Package APK and module zips
+        run: |
+          APK="$PWD/app/build/outputs/apk/debug/app-debug.apk"
+          mkdir -p dist
+          cp "$APK" dist/HyperCharge_Control_Hub_Build-08.apk
+          cd module
+          zip -r -X ../dist/HyperCharge_ModuleOnly_Build-08.zip META-INF customize.sh service.sh rohit_daemon.sh module.prop mode.conf
+          cp "$APK" HyperCharge_Control_Hub.apk
+          zip -r -X ../dist/HyperCharge_AllInOne_Module_Build-08.zip META-INF customize.sh service.sh rohit_daemon.sh module.prop mode.conf HyperCharge_Control_Hub.apk
+          rm HyperCharge_Control_Hub.apk
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "build-08-run${{ github.run_number }}" dist/* \
+            --title "HyperCharge Build-08 (run ${{ github.run_number }})" \
+            --notes "Auto-built APK + module zips"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HyperCharge-Build-08
+          path: dist/*
